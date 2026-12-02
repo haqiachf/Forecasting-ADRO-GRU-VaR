@@ -3,12 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Dashboard ADRO · GRU &amp; VaR</title>
+  <title>Peramalan Harga dan Risiko Saham PT Alamtri Resources Indonesia tbk (ADRO)</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+  {% macro help_icon(id, label, description) %}
+    <button class="help-toggle" type="button" aria-label="Lihat penjelasan {{ label }}"
+            aria-expanded="false" aria-controls="help-{{ id }}">
+      <span class="help-eye" aria-hidden="true"></span>
+    </button>
+    <span class="help-popover" id="help-{{ id }}" hidden>{{ description }}</span>
+  {% endmacro %}
+  {% macro model_config(metrics) %}
+    Fitur: {{ metrics.features }} · window {{ metrics.timestep }} · {{ metrics.gru_units }} unit GRU ·
+    {{ metrics.optimizer }} · batch {{ metrics.batch_size }} · {{ metrics.epochs }} epoch ·
+    dropout {{ metrics.dropout|string|replace('.', ',') }} · learning rate {{ metrics.learning_rate|string|replace('.', ',') }}.
+  {% endmacro %}
+  {% macro validation_loss(group, result) %}
+    <div>
+      <h3>Training loss dan validation loss</h3>
+      <img class="validation-chart" src="{{ url_for('static', filename='validation-loss-' ~ group|lower ~ '.png') }}"
+           alt="Kurva training loss dan validation loss per epoch untuk Model {{ group }}">
+      <dl class="validation-metrics">
+        <div><dt>Training loss akhir</dt><dd>{{ '%.6f'|format(result.final_training_loss) }}</dd></div>
+        <div><dt>Validation loss akhir</dt><dd>{{ '%.6f'|format(result.final_validation_loss) }}</dd></div>
+        <div><dt>Validation loss minimum</dt><dd>{{ '%.6f'|format(result.minimum_validation_loss) }} · epoch {{ result.best_validation_epoch }}</dd></div>
+      </dl>
+    </div>
+  {% endmacro %}
   <header class="topbar">
-    <div><span class="eyebrow">DASHBOARD PENELITIAN</span><h1>Peramalan ADRO &amp; Risiko</h1></div>
+    <h1>Peramalan Harga dan Risiko Saham PT Alamtri Resources Indonesia tbk (ADRO)</h1>
     <span class="badge">GRU · VaR Historis · 90:10</span>
   </header>
   <main>
@@ -21,119 +45,205 @@
 
     {% if data %}
     <nav class="tab-nav" role="tablist" aria-label="Navigasi dashboard">
-      <button class="tab-button active" id="tab-dashboard" type="button" role="tab" aria-selected="true" aria-controls="dashboard-panel" data-tab="dashboard-panel">Dashboard</button>
-      <button class="tab-button" id="tab-input" type="button" role="tab" aria-selected="false" aria-controls="input-panel" data-tab="input-panel">Input User</button>
+      <button class="tab-button{% if not show_input %} active{% endif %}" id="tab-dashboard" type="button" role="tab" aria-selected="{{ 'false' if show_input else 'true' }}" aria-controls="dashboard-panel" data-tab="dashboard-panel">Dashboard</button>
+      <button class="tab-button{% if show_input %} active{% endif %}" id="tab-input" type="button" role="tab" aria-selected="{{ 'true' if show_input else 'false' }}" aria-controls="input-panel" data-tab="input-panel">Input User</button>
     </nav>
-    <section class="tab-panel" id="dashboard-panel" role="tabpanel" aria-labelledby="tab-dashboard">
-    <section class="cards fixed-metrics">
-      <article class="card"><span class="label">Observasi</span><strong>{{ '{:,}'.format(data.row_count) }}</strong><small>Data gabungan ADRO dan USD/IDR</small></article>
-      <article class="card"><span class="label">Rentang data</span><strong>{{ data.date_start }}</strong><small>sampai {{ data.date_end }}</small></article>
-      <article class="card"><span class="label">Harga ADRO terakhir</span><strong>Rp {{ '{:,.2f}'.format(data.last_price) }}</strong><small>USD/IDR {{ '{:,.2f}'.format(data.last_usdidr) }}</small></article>
-      <article class="card"><span class="label">Pembagian tetap</span><strong>90% / 10%</strong><small>{{ '{:,}'.format(data.split_index) }} train · {{ '{:,}'.format(data.test_rows) }} test</small></article>
+    <section class="tab-panel" id="dashboard-panel" role="tabpanel" aria-labelledby="tab-dashboard"{% if show_input %} hidden{% endif %}>
+    <section class="cards fixed-metrics" aria-label="Ringkasan data">
+      <article class="card">
+        <span class="label">Observasi</span>
+        <strong>{{ '{:,}'.format(data.row_count) }}</strong>
+        <small>Data gabungan ADRO dan USD/IDR</small>
+      </article>
+      <article class="card">
+        <span class="label">Rentang data</span>
+        <strong>{{ data.date_start }}</strong>
+        <strong>sampai {{ data.date_end }}</strong>
+      </article>
+      <article class="card">
+        <span class="label">Harga ADRO terakhir</span>
+        <strong>Rp {{ '{:,.2f}'.format(data.last_price) }}</strong>
+        <strong>USD/IDR {{ '{:,.2f}'.format(data.last_usdidr) }}</strong>
+      </article>
+      <article class="card">
+        <div class="heading-help">
+          <span class="label">Splitting Data</span>
+          {{ help_icon('data-split', 'Splitting Data', 'Sebanyak 90% observasi pertama digunakan untuk melatih model. Sebanyak 10% observasi terakhir digunakan untuk menguji prediksi.') }}
+        </div>
+        <strong>90% / 10%</strong>
+        <small>{{ '{:,}'.format(data.split_index) }} train · {{ '{:,}'.format(data.test_rows) }} test</small>
+      </article>
     </section>
 
     <section class="grid fixed-grid">
       <article class="panel">
-        <div class="panel-head"><div><div class="heading-help"><h2>Harga historis ADRO</h2><button class="help-toggle" type="button" aria-label="Penjelasan harga historis" aria-expanded="false" aria-controls="help-history">i</button><span class="help-popover" id="help-history" hidden>Grafik harga penutupan ADRO pada 180 observasi perdagangan terakhir.</span></div><p>180 hari perdagangan terakhir</p></div></div>
+        <div class="panel-head"><div><h2>Harga historis ADRO</h2><p>180 hari perdagangan terakhir</p></div></div>
         <div class="chart-wrap fixed-chart"><svg id="history-chart" viewBox="0 0 900 260" role="img" aria-label="Grafik historis harga ADRO"></svg></div>
       </article>
       <article class="panel">
-        <div class="panel-head"><div><div class="heading-help"><h2>Historis USD/IDR</h2><button class="help-toggle" type="button" aria-label="Definisi grafik USD/IDR" aria-expanded="false" aria-controls="help-usdidr">i</button><span class="help-popover" id="help-usdidr" hidden>Grafik nilai tukar rupiah terhadap dolar AS pada 180 observasi terakhir.</span></div><p>180 hari perdagangan terakhir</p></div></div>
+        <div class="panel-head"><div><h2>Historis USD/IDR</h2><p>180 hari perdagangan terakhir</p></div></div>
         <div class="chart-wrap fixed-chart"><svg id="usdidr-chart" viewBox="0 0 900 260" role="img" aria-label="Grafik historis nilai tukar USD/IDR"></svg></div>
       </article>
     </section>
 
     <section class="panel full-evaluation dashboard-evaluation">
-      <div class="panel-head"><div><div class="heading-help"><h2>Evaluasi model GRU · ADRO</h2><button class="help-toggle" type="button" aria-label="Penjelasan evaluasi model" aria-expanded="false" aria-controls="help-evaluation">i</button><span class="help-popover" id="help-evaluation" hidden>Evaluasi performa model pada data uji 10%. RMSE (Root Mean Squared Error) adalah akar rata-rata kuadrat selisih nilai prediksi dan aktual. MAPE (Mean Absolute Percentage Error) adalah rata-rata persentase selisih absolut.</span></div><p>Model A · rasio 90:10</p></div><span class="risk-mark">Model A</span></div>
+      <div class="panel-head"><div><div class="heading-help"><h2>Evaluasi model GRU · ADRO</h2>{{ help_icon('evaluation', 'evaluasi Model A', 'Evaluasi performa model pada data uji 10%. RMSE (Root Mean Squared Error) adalah akar rata-rata kuadrat selisih nilai prediksi dan aktual. MAPE (Mean Absolute Percentage Error) adalah rata-rata persentase selisih absolut.') }}</div><p>Model A · rasio 90:10</p></div><span class="risk-mark">Model A</span></div>
       <div class="eval-cards model-b-metrics">
         <div><span>Konfigurasi</span><strong>{{ data.eval_metrics.experiment_id }}</strong></div>
+        <div><span>MSE data uji</span><strong>{{ "{:,.4f}".format(data.eval_metrics.MSE) }}</strong></div>
         <div><span>RMSE data uji</span><strong>{% if data.eval_metrics.RMSE is not none %}{{ '{:,.4f}'.format(data.eval_metrics.RMSE) }}{% else %}—{% endif %}</strong></div>
         <div><span>MAPE data uji</span><strong>{% if data.eval_metrics.MAPE is not none %}{{ '{:.4f}'.format(data.eval_metrics.MAPE) }}%{% else %}—{% endif %}</strong></div>
       </div>
-      <p class="fixed-config">Fitur: ADRO_Close · window 5 · 128 unit GRU · RMSprop · batch 64 · 100 epoch · dropout 0,2 · learning rate 0,001.</p>
+      <p class="fixed-config">{{ model_config(data.eval_metrics) }}</p>
       <div class="evaluation-charts">
-          <div><div class="heading-help"><h3>Aktual vs prediksi</h3><button class="help-toggle" type="button" aria-label="Penjelasan grafik aktual dan prediksi" aria-expanded="false" aria-controls="help-actual-prediction">i</button><span class="help-popover" id="help-actual-prediction" hidden>Harga aktual adalah nilai ADRO pada data test. Harga prediksi adalah estimasi GRU pada observasi yang sama.</span></div><div class="chart-wrap test-chart"><svg id="test-chart" viewBox="0 0 900 300" role="img" aria-label="Perbandingan harga aktual dan prediksi pada data uji"></svg></div><p class="chart-legend"><span><i class="actual-key"></i>Aktual</span><span><i class="predicted-key"></i>Prediksi</span></p></div>
-          <div><div class="heading-help"><h3>Loss training</h3><button class="help-toggle" type="button" aria-label="Penjelasan loss training" aria-expanded="false" aria-controls="help-loss">i</button><span class="help-popover" id="help-loss" hidden>MSE (Mean Squared Error) adalah rata-rata kuadrat selisih prediksi dan target. Training loss dihitung pada data latih, sedangkan validation loss dihitung pada data validasi.</span></div><div class="chart-wrap loss-chart"><svg id="loss-chart" viewBox="0 0 900 300" role="img" aria-label="Grafik loss training dan validasi"></svg></div><p class="chart-legend"><span><i class="actual-key"></i>Training</span><span><i class="predicted-key"></i>Validasi</span></p></div>
+          <div><h3>Aktual vs prediksi</h3><div class="chart-wrap test-chart"><svg id="test-chart" viewBox="0 0 900 300" role="img" aria-label="Perbandingan harga aktual dan prediksi pada data uji"></svg></div><p class="chart-legend"><span><i class="actual-key"></i>Aktual</span><span><i class="predicted-key"></i>Prediksi</span></p></div>
+        {{ validation_loss('A', data.validation_a) }}
       </div>
+      <p class="caveat">Kurva loss memakai pembagian kronologis 80:20 pada data latih, dengan {{ data.validation_a.validation_sequences }} observasi validasi.</p>
     </section>
 
     <section class="panel full-evaluation model-b-evaluation">
-      <div class="panel-head"><div><div class="heading-help"><h2>Evaluasi model GRU · ADRO + USD/IDR</h2><button class="help-toggle" type="button" aria-label="Definisi evaluasi model dengan fitur USD/IDR" aria-expanded="false" aria-controls="help-evaluation-b">i</button><span class="help-popover" id="help-evaluation-b" hidden>Model B menggunakan ADRO_Close dan USDIDR_Close sebagai fitur untuk memprediksi harga ADRO. Grafik membandingkan prediksi dan aktual pada data test, serta memperlihatkan loss selama training.</span></div><p>Model B · rasio 90:10</p></div><span class="risk-mark">Model B</span></div>
+      <div class="panel-head"><div><div class="heading-help"><h2>Evaluasi model GRU · ADRO + USD/IDR</h2>{{ help_icon('evaluation-b', 'evaluasi Model B', 'Model B menggunakan ADRO_Close dan USDIDR_Close sebagai fitur untuk memprediksi harga ADRO. Grafik membandingkan prediksi dan aktual pada data test, serta memperlihatkan loss selama training.') }}</div><p>Model B · rasio 90:10</p></div><span class="risk-mark">Model B</span></div>
       <div class="eval-cards model-b-metrics">
         <div><span>Konfigurasi</span><strong>{{ data.eval_metrics_b.experiment_id }}</strong></div>
+        <div><span>MSE data uji</span><strong>{{ "{:,.4f}".format(data.eval_metrics_b.MSE) }}</strong></div>
         <div><span>RMSE data uji</span><strong>{% if data.eval_metrics_b.RMSE is not none %}{{ '{:,.4f}'.format(data.eval_metrics_b.RMSE) }}{% else %}—{% endif %}</strong></div>
         <div><span>MAPE data uji</span><strong>{% if data.eval_metrics_b.MAPE is not none %}{{ '{:.4f}'.format(data.eval_metrics_b.MAPE) }}%{% else %}—{% endif %}</strong></div>
       </div>
-      <p class="fixed-config">Fitur: ADRO_Close + USDIDR_Close · window 5 · 128 unit GRU · RMSprop · batch 64 · 100 epoch · dropout 0,2 · learning rate 0,001.</p>
+      <p class="fixed-config">{{ model_config(data.eval_metrics_b) }}</p>
       <div class="evaluation-charts">
-        <div><div class="heading-help"><h3>Aktual vs prediksi</h3><button class="help-toggle" type="button" aria-label="Definisi grafik prediksi Model B" aria-expanded="false" aria-controls="help-actual-prediction-b">i</button><span class="help-popover" id="help-actual-prediction-b" hidden>Perbandingan harga ADRO aktual dan harga hasil prediksi model dengan fitur ADRO dan USD/IDR pada data test.</span></div><div class="chart-wrap test-chart"><svg id="test-chart-usdidr" viewBox="0 0 900 300" role="img" aria-label="Perbandingan aktual dan prediksi Model B pada data uji"></svg></div><p class="chart-legend"><span><i class="actual-key"></i>Aktual</span><span><i class="predicted-key"></i>Prediksi</span></p></div>
-        <div><div class="heading-help"><h3>Loss training</h3><button class="help-toggle" type="button" aria-label="Definisi loss training Model B" aria-expanded="false" aria-controls="help-loss-b">i</button><span class="help-popover" id="help-loss-b" hidden>Nilai loss training Model B pada setiap epoch, dihitung menggunakan Mean Squared Error (MSE).</span></div><div class="chart-wrap loss-chart"><svg id="loss-chart-usdidr" viewBox="0 0 900 300" role="img" aria-label="Grafik loss training Model B"></svg></div><p class="chart-legend"><span><i class="actual-key"></i>Training</span></p></div>
+        <div><h3>Aktual vs prediksi</h3><div class="chart-wrap test-chart"><svg id="test-chart-usdidr" viewBox="0 0 900 300" role="img" aria-label="Perbandingan aktual dan prediksi Model B pada data uji"></svg></div><p class="chart-legend"><span><i class="actual-key"></i>Aktual</span><span><i class="predicted-key"></i>Prediksi</span></p></div>
+        {{ validation_loss('B', data.validation_b) }}
+      </div>
+      <p class="caveat">Kurva loss memakai pembagian kronologis 80:20 pada data latih, dengan {{ data.validation_b.validation_sequences }} observasi validasi.</p>
+    </section>
+
+    {% if data.dm_results %}
+    <section class="panel full-evaluation">
+      <div class="panel-head"><div><div class="heading-help"><h2>Uji Diebold–Mariano</h2>{{ help_icon('dm', 'uji Diebold–Mariano', 'Uji ini membandingkan galat prediksi Model A dan B. Nilai p di bawah 0,05 menunjukkan perbedaan yang signifikan pada taraf 5%.') }}</div><p>Model A dan B · {{ data.dm_results[0].observations }} observasi uji · taraf signifikansi {{ '{:g}'.format(data.dm_results[0].alpha * 100) }}%</p></div></div>
+      <div class="eval-cards">
+        {% for result in data.dm_results %}
+        <div>
+          <span>{{ 'Galat persentase absolut (APE)' if result.loss == 'APE_percentage_MAPE_based' else 'Galat kuadrat' }}</span>
+          <strong>p = {{ '{:.4f}'.format(result.p_value_two_sided) }}</strong>
+          <span>{{ result.interpretation }}</span>
+        </div>
+        {% endfor %}
       </div>
     </section>
+    {% endif %}
 
     </section>
 
-    <section class="tab-panel input-panel" id="input-panel" role="tabpanel" aria-labelledby="tab-input" hidden>
-      <div class="grid fixed-grid">
-        <article class="panel">
-          <div class="panel-head"><div><div class="heading-help"><h2>Input prediksi harga</h2><button class="help-toggle" type="button" aria-label="Definisi horizon prediksi" aria-expanded="false" aria-controls="help-forecast-input">i</button><span class="help-popover" id="help-forecast-input" hidden>Horizon prediksi adalah jumlah hari perdagangan yang dicakup oleh hasil ramalan.</span></div><p>Hasil maksimum lima hari perdagangan</p></div></div>
-          <form class="control-form async-form" id="forecast-form" action="{{ url_for('forecast') }}" method="post">
-            <label>Horizon prediksi (hari)<select name="forecast_days" id="forecast-days">{% for n in range(1, 6) %}<option value="{{ n }}" {% if forecast_days == n %}selected{% endif %}>{{ n }} hari</option>{% endfor %}</select></label>
-            <button type="submit">Buat Prediksi</button>
-          </form>
-        </article>
-        <article class="panel">
-          <div class="panel-head"><div><div class="heading-help"><h2>Input Value at Risk</h2><button class="help-toggle" type="button" aria-label="Definisi nilai investasi VaR" aria-expanded="false" aria-controls="help-investment-input">i</button><span class="help-popover" id="help-investment-input" hidden>Nilai investasi adalah nominal rupiah yang digunakan untuk menyajikan estimasi VaR dalam bentuk nilai uang.</span></div><p>Tingkat kepercayaan 95% · horizon mengikuti prediksi</p></div></div>
-          <form class="control-form var-control async-form" id="var-form" action="{{ url_for('var_calculate') }}" method="post">
-            <input type="hidden" name="forecast_days" id="var-forecast-days" value="{{ forecast_days }}">
-            <input type="hidden" name="confidence" value="95">
-            <label>Nilai investasi (Rp)<input type="number" name="investment" min="1" step="any" value="{{ investment }}" required></label>
-            <button type="submit">Hitung VaR</button>
-          </form>
-        </article>
-      </div>
+    <section class="tab-panel input-panel" id="input-panel" role="tabpanel" aria-labelledby="tab-input"{% if not show_input %} hidden{% endif %}>
+      <section class="panel simulation-panel" aria-labelledby="simulation-title">
+        <h2 id="simulation-title">Simulasi investasi ADRO</h2>
+        <p>Pilih berapa hari ke depan dan masukkan modal yang ingin disimulasikan.</p>
+        <form class="simulation-form" id="simulation-form" action="{{ url_for('var_calculate') }}" method="post">
+          <label for="forecast-days"><span id="forecast-label">Periode prediksi</span>
+            <select name="forecast_days" id="forecast-days" aria-labelledby="forecast-label" aria-describedby="forecast-hint">
+              {% for days in range(1, max_forecast_days + 1) %}
+              <option value="{{ days }}"{% if forecast_days == days %} selected{% endif %}>{{ days }} hari</option>
+              {% endfor %}
+            </select>
+            <small id="forecast-hint">Tanggal perkiraan mengikuti hari kerja.</small>
+          </label>
+          <label for="investment"><span id="investment-label">Modal awal (Rp)</span>
+            <span class="investment-control">
+              <span aria-hidden="true">Rp</span>
+              <input type="number" id="investment" name="investment" inputmode="decimal" min="0.01" step="any" value="{{ investment }}" aria-labelledby="investment-label" aria-describedby="investment-hint" required>
+            </span>
+            <small id="investment-hint">Masukkan nominal tanpa pemisah ribuan, misalnya 1000000.</small>
+          </label>
+          <button type="submit">Hitung estimasi</button>
+        </form>
+        <p class="simulation-error" id="simulation-error" role="alert" hidden></p>
+      </section>
+      <div id="investment-results"{% if not var_result %} hidden{% endif %}>
+      <section class="investment-results" aria-labelledby="investment-results-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="investment-results-title" tabindex="-1">Estimasi hasil investasi</h2>
+            <p id="investment-results-context">{% if var_result %}Modal Rp {{ investment|angka_id }} · {{ forecast_days }} hari{% endif %}</p>
+          </div>
+        </div>
+        <div class="grid fixed-grid">
+          {% for group in ("A", "B") %}
+          {% set result = var_result.get(group) %}
+          {% set change = result.projection.profit_loss if result else 0 %}
+          {% set direction = result.projection.direction if result else 'flat' %}
+          <article class="panel projection-card" data-projection-model="{{ group }}" data-direction="{{ direction }}">
+            <div class="projection-model">
+              <h3>Model {{ group }}</h3>
+              <p>{{ 'Harga ADRO' if group == 'A' else 'Harga ADRO dan kurs USD/IDR' }}</p>
+            </div>
+            <div class="projection-outcome">
+              <span data-projection="label">{{ 'Estimasi kerugian' if direction == 'loss' else 'Estimasi keuntungan' if direction == 'gain' else 'Estimasi impas' }}</span>
+              <strong data-projection="change">{% if result %}Rp {{ change|abs|angka_id }}{% endif %}</strong>
+              <small data-projection="return">{% if result %}Return {{ result.predicted_return_pct|angka_id(4) }}%{% endif %}</small>
+            </div>
+            <dl class="projection-metrics">
+              <div><dt>Estimasi nilai akhir</dt><dd data-projection="ending-value">{% if result %}Rp {{ result.projection.ending_value|angka_id }}{% endif %}</dd></div>
+              <div><dt>Harga prediksi ADRO</dt><dd data-projection="price">{% if result %}Rp {{ result.projection.forecast_price|angka_id }}{% endif %}</dd></div>
+            </dl>
+          </article>
+          {% endfor %}
+        </div>
+        <p class="projection-note">Estimasi dihitung dari modal awal dan perubahan harga sejak penutupan terakhir hingga akhir periode prediksi, sebelum biaya transaksi dan pajak.</p>
+      </section>
       <section class="grid fixed-grid input-results">
         <article class="panel" id="forecast">
-          <div class="panel-head"><div><div class="heading-help"><h2>Prediksi ADRO · fitur ADRO saja</h2><button class="help-toggle" type="button" aria-label="Definisi prediksi model dengan fitur ADRO" aria-expanded="false" aria-controls="help-forecast">i</button><span class="help-popover" id="help-forecast" hidden>Model A menggunakan riwayat harga ADRO untuk memprediksi harga ADRO. Return prediksi adalah perubahan persentase harga prediksi terhadap harga pada hari sebelumnya.</span></div><p>Model A · RMSE {{ '{:,.4f}'.format(data.eval_metrics.RMSE) if data.eval_metrics.RMSE is not none else '—' }} · MAPE {{ '{:.4f}'.format(data.eval_metrics.MAPE) if data.eval_metrics.MAPE is not none else '—' }}%</p></div></div>
+          <div class="panel-head"><div><h2>Prediksi ADRO · fitur ADRO saja</h2><p>Model A{% if data.best_experiment == data.eval_metrics.experiment_id %} · Model utama{% endif %} · RMSE {{ '{:,.4f}'.format(data.eval_metrics.RMSE) if data.eval_metrics.RMSE is not none else '—' }} · MAPE {{ '{:.4f}'.format(data.eval_metrics.MAPE) if data.eval_metrics.MAPE is not none else '—' }}%</p></div></div>
           <div id="forecast-output">{% if forecast %}
-            <div class="table-scroll forecast-table"><table><thead><tr><th>Hari perdagangan</th><th>Tanggal perkiraan</th><th>Prediksi harga ADRO</th><th>Return prediksi</th></tr></thead><tbody>{% for row in forecast %}<tr><td>t+{{ row.step }}</td><td>{{ row.date }}</td><td>Rp {{ '{:,.2f}'.format(row.price) }}</td><td>{{ '{:+.4f}'.format(row.return_pct) }}%</td></tr>{% endfor %}</tbody></table></div>
+            <div class="table-scroll forecast-table"><table><thead><tr><th>Hari perdagangan</th><th>Tanggal perkiraan</th><th>Prediksi harga ADRO</th><th>Return prediksi</th></tr></thead><tbody>{% for row in forecast %}<tr><td>t+{{ row.step }}</td><td>{{ row.date }}</td><td>Rp {{ row.price|angka_id }}</td><td>{{ '+' if row.return_pct >= 0 else '' }}{{ row.return_pct|angka_id(4) }}%</td></tr>{% endfor %}</tbody></table></div>
           {% else %}<div class="empty forecast-empty">Hasil prediksi ditampilkan setelah diproses.</div>{% endif %}</div>
         </article>
         <article class="panel" id="forecast-usdidr">
-          <div class="panel-head"><div><div class="heading-help"><h2>Prediksi ADRO · fitur ADRO + USD/IDR</h2><button class="help-toggle" type="button" aria-label="Definisi model dengan fitur USD/IDR" aria-expanded="false" aria-controls="help-forecast-usdidr">i</button><span class="help-popover" id="help-forecast-usdidr" hidden>Model B menggunakan riwayat harga ADRO dan nilai tukar USD/IDR untuk memprediksi harga ADRO. Kurs untuk langkah ramalan berikutnya diasumsikan sama dengan kurs terakhir.</span></div><p>Model B · RMSE {{ '{:,.4f}'.format(data.eval_metrics_b.RMSE) if data.eval_metrics_b.RMSE is not none else '—' }} · MAPE {{ '{:.4f}'.format(data.eval_metrics_b.MAPE) if data.eval_metrics_b.MAPE is not none else '—' }}%</p></div></div>
+          <div class="panel-head"><div><h2>Prediksi ADRO · fitur ADRO + USD/IDR</h2><p>Model B{% if data.best_experiment == data.eval_metrics_b.experiment_id %} · Model utama{% endif %} · RMSE {{ '{:,.4f}'.format(data.eval_metrics_b.RMSE) if data.eval_metrics_b.RMSE is not none else '—' }} · MAPE {{ '{:.4f}'.format(data.eval_metrics_b.MAPE) if data.eval_metrics_b.MAPE is not none else '—' }}%</p></div></div>
           <div id="forecast-usdidr-output">{% if forecast_usdidr %}
-            <div class="table-scroll forecast-table"><table><thead><tr><th>Hari perdagangan</th><th>Tanggal perkiraan</th><th>Prediksi harga ADRO</th><th>Return prediksi</th><th>USD/IDR masukan</th></tr></thead><tbody>{% for row in forecast_usdidr %}<tr><td>t+{{ row.step }}</td><td>{{ row.date }}</td><td>Rp {{ '{:,.2f}'.format(row.price) }}</td><td>{{ '{:+.4f}'.format(row.return_pct) }}%</td><td>{{ '{:,.2f}'.format(row.usdidr_assumption) }}</td></tr>{% endfor %}</tbody></table></div>
+            <div class="table-scroll forecast-table"><table><thead><tr><th>Hari perdagangan</th><th>Tanggal perkiraan</th><th>Prediksi harga ADRO</th><th>Return prediksi</th><th>USD/IDR masukan</th></tr></thead><tbody>{% for row in forecast_usdidr %}<tr><td>t+{{ row.step }}</td><td>{{ row.date }}</td><td>Rp {{ row.price|angka_id }}</td><td>{{ '+' if row.return_pct >= 0 else '' }}{{ row.return_pct|angka_id(4) }}%</td><td>{{ row.usdidr_assumption|angka_id }}</td></tr>{% endfor %}</tbody></table></div>
           {% else %}<div class="empty forecast-empty">Hasil model ADRO + USD/IDR ditampilkan setelah diproses.</div>{% endif %}</div>
         </article>
       </section>
-      <section class="panel" id="var-analysis">
-        <div class="panel-head"><div><div class="heading-help"><h2>Hasil Value at Risk</h2><button class="help-toggle" type="button" aria-label="Definisi Value at Risk" aria-expanded="false" aria-controls="help-var">i</button><span class="help-popover" id="help-var" hidden>VaR historis 95% adalah estimasi kuantil kerugian berdasarkan distribusi return historis pada data uji untuk horizon yang ditetapkan.</span></div><p>Simulasi historis · return test 90:10 · mengikuti horizon prediksi</p></div><span class="risk-mark" id="var-observations">{{ var_result.observations if var_result else 0 }} observasi</span></div>
-        <div class="var-summary">
-          {% if var_result %}
-          <div class="var-summary-head"><div><span>VaR <b id="var-confidence-value">{{ var_result.confidence }}</b>% · horizon <b id="var-horizon-value">{{ var_result.horizon_days }}</b> hari</span><strong id="var-amount">Rp {{ '{:,.2f}'.format(var_result.amount) }}</strong></div></div>
-          <div class="var-detail-grid">
-            <div><span>Potensi kerugian</span><b><span id="var-loss-pct">{{ '{:.4f}'.format(var_result.loss_pct) }}</span>%</b></div>
-            <div><span>Nilai investasi</span><b>Rp <span id="var-investment-value">{{ '{:,.0f}'.format(var_result.investment) }}</span></b></div>
-            <div><span>Return threshold</span><b><span id="var-threshold">{{ '{:.4f}'.format(var_result.threshold_return_pct) }}</span>%</b></div>
+      <section id="var-analysis">
+        <div class="panel-head">
+          <div>
+            <div class="heading-help">
+              <h2>Value at Risk 95%<span id="var-horizon">{% if var_result %} · {{ forecast_days }} hari{% endif %}</span></h2>
+              {{ help_icon('var', 'VaR 95%', 'VaR 95% menunjukkan ambang estimasi kerugian pada periode terpilih berdasarkan persentil ke-5 dari return.') }}
+            </div>
+            <p>Persentil ke-5 dihitung dari return historis sepanjang horizon terpilih dan satu return dari harga aktual terakhir ke harga prediksi pada akhir horizon.</p>
           </div>
-          {% else %}<div class="var-summary-head"><div><span>VaR 95%</span><strong>Hasil belum tersedia</strong></div></div>{% endif %}
         </div>
-        <div class="chart-wrap var-chart"><svg id="var-chart" viewBox="0 0 900 220" role="img" aria-label="Histogram return data uji dengan garis VaR"></svg></div>
+        <div class="grid fixed-grid">
+          {% for group in ("A", "B") %}
+          {% set risk = var_result.get(group) %}
+          <article class="panel" data-var-group="{{ group }}">
+            <div class="panel-head"><h2>VaR Model {{ group }}</h2><span class="risk-mark" data-var="observations"{% if not risk %} hidden{% endif %}>{{ risk.observations if risk else '' }} observasi</span></div>
+            <div class="empty forecast-empty" data-var="empty"{% if risk %} hidden{% endif %}>Hasil VaR akan muncul setelah simulasi dihitung.</div>
+            <div class="var-summary" data-var="summary"{% if not risk %} hidden{% endif %}>
+              <div class="var-summary-head"><div><span data-var="investment">{% if risk %}Modal Rp {{ risk.investment|angka_id }}{% endif %}</span><strong data-var="amount">{% if risk %}Rp {{ risk.amount|angka_id }}{% endif %}</strong></div></div>
+              <div class="var-detail-grid">
+                <div><span>VaR</span><b data-var="loss_pct">{% if risk %}{{ risk.loss_pct|angka_id(4) }}%{% endif %}</b></div>
+                <div><span>Persentil ke-5</span><b data-var="threshold_return_pct">{% if risk %}{{ risk.threshold_return_pct|angka_id(4) }}%{% endif %}</b></div>
+                <div><span data-var="predicted_step">Return prediksi{% if risk %} t+{{ risk.horizon_days }}{% endif %}</span><b data-var="predicted_return_pct">{% if risk %}{{ risk.predicted_return_pct|angka_id(4) }}%{% endif %}</b></div>
+              </div>
+            </div>
+            <div class="chart-wrap var-chart" data-var="chart"{% if not risk %} hidden{% endif %}><svg viewBox="0 0 900 220" role="img" aria-label="Distribusi return Model {{ group }} dan garis persentil ke-5"></svg></div>
+            <p class="chart-legend" data-var="legend"{% if not risk %} hidden{% endif %}><span><i class="var-threshold-key"></i>Persentil ke-5</span></p>
+          </article>
+          {% endfor %}
+        </div>
       </section>
+      </div>
     </section>
-    <footer>Data dan model: adro_gru_experiment_20261113_outputs · Konfigurasi GRU 90:10</footer>
     {% endif %}
   </main>
   {% if data %}<script>
     const historical={{ data.history|tojson }};
     const usdidrHistorical={{ data.usdidr_history|tojson }};
     const testPrediction={{ data.actual_prediction|tojson }};
-    const loss={{ data.training_history|tojson }};
     const testPredictionB={{ data.actual_prediction_b|tojson }};
-    const lossB={{ data.training_history_b|tojson }};
-    const returnsByHorizon={{ data.test_returns_by_horizon|tojson }};
-    const varThreshold={{ var_result.threshold_return_pct if var_result else 'null' }};
-    const initialVarHorizon={{ var_result.horizon_days if var_result else 1 }};
     const NS='http://www.w3.org/2000/svg';
     function clear(svg){while(svg.firstChild)svg.removeChild(svg.firstChild);}
     function lineChart(svgId,series,width=900,height=260,options={}){
@@ -167,20 +277,13 @@
       {values:testPrediction.map((r,i)=>({x:i,y:r.actual})),color:'#167d70'},
       {values:testPrediction.map((r,i)=>({x:i,y:r.predicted})),color:'#d28b35'}
     ],900,300,{xLabels:testPrediction.map(r=>dateLabel(r.date)),xTitle:'Tanggal',yTitle:'Harga (Rp)',yFormat:v=>money(v,0)});
-    lineChart('loss-chart',[
-      {values:loss.filter(r=>r.loss!==null).map((r,i)=>({x:i,y:r.loss})),color:'#167d70'},
-      {values:loss.filter(r=>r.val_loss!==null).map((r,i)=>({x:i,y:r.val_loss})),color:'#d28b35'}
-    ],900,300,{xTitle:'Epoch',yTitle:'Loss (MSE)',xPrefix:'',yFormat:v=>Number(v).toFixed(4)});
     lineChart('test-chart-usdidr',[
       {values:testPredictionB.map((r,i)=>({x:i,y:r.actual})),color:'#167d70'},
       {values:testPredictionB.map((r,i)=>({x:i,y:r.predicted})),color:'#d28b35'}
     ],900,300,{xLabels:testPredictionB.map(r=>dateLabel(r.date)),xTitle:'Tanggal',yTitle:'Harga (Rp)',yFormat:v=>money(v,0)});
-    lineChart('loss-chart-usdidr',[
-      {values:lossB.filter(r=>r.loss!==null).map((r,i)=>({x:i,y:r.loss})),color:'#167d70'}
-    ],900,300,{xTitle:'Epoch',yTitle:'Loss (MSE)',xPrefix:'',yFormat:v=>Number(v).toFixed(4)});
-    function drawVar(horizon,threshold){
-      const svg=document.getElementById('var-chart'),returns=returnsByHorizon[String(horizon)]||returnsByHorizon[horizon]||[];if(!svg||!returns.length)return;clear(svg);
-      const values=returns.map(v=>v*100),bins=Math.min(24,Math.max(6,Math.ceil(Math.sqrt(values.length))));
+    function drawVar(svg, values, threshold){
+      clear(svg);
+      const bins=35;
       const lo=Math.min(...values),hi=Math.max(...values),span=hi-lo||1,counts=Array(bins).fill(0);
       for(const v of values){counts[Math.min(bins-1,Math.floor((v-lo)/span*bins))]++;}
       const W=900,H=220,L=35,R=20,T=12,B=30,pw=W-L-R,ph=H-T-B,maxC=Math.max(...counts,1);
@@ -191,16 +294,33 @@
       const left=el('text',{x:L,y:H-7,fill:'#71817d','font-size':11});left.textContent=lo.toFixed(2)+'%';
       const right=el('text',{x:W-R,y:H-7,'text-anchor':'end',fill:'#71817d','font-size':11});right.textContent=hi.toFixed(2)+'%';
     }
-    drawVar(initialVarHorizon,varThreshold);
-    const forecastDays=document.getElementById('forecast-days');
-    const varForecastDays=document.getElementById('var-forecast-days');
-    forecastDays?.addEventListener('change',()=>{if(varForecastDays)varForecastDays.value=forecastDays.value;});
     function activateTab(panelId){
       document.querySelectorAll('.tab-button').forEach(button=>{const active=button.dataset.tab===panelId;button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));});
       document.querySelectorAll('.tab-panel').forEach(panel=>{panel.hidden=panel.id!==panelId;});
     }
     document.querySelectorAll('.tab-button').forEach(button=>button.addEventListener('click',()=>activateTab(button.dataset.tab)));
     function money(value,digits=2){return Number(value).toLocaleString('en-US',{minimumFractionDigits:digits,maximumFractionDigits:digits});}
+    function indonesianNumber(value, digits=2){
+      return Number(value).toLocaleString('id-ID',{minimumFractionDigits:digits,maximumFractionDigits:digits});
+    }
+    function rupiah(value){return `Rp ${indonesianNumber(value)}`;}
+    function renderProjection(results){
+      const {investment, horizon_days: days}=results.A;
+      document.getElementById('investment-results-context').textContent=`Modal ${rupiah(investment)} · ${days} hari`;
+      for(const panel of document.querySelectorAll('[data-projection-model]')){
+        const {projection, predicted_return_pct: predictedReturn}=results[panel.dataset.projectionModel];
+        const change=projection.profit_loss;
+        const direction=projection.direction;
+        const labels={flat:'Estimasi impas',loss:'Estimasi kerugian',gain:'Estimasi keuntungan'};
+        const field=name=>panel.querySelector(`[data-projection="${name}"]`);
+        panel.dataset.direction=direction;
+        field('label').textContent=labels[direction];
+        field('change').textContent=rupiah(Math.abs(change));
+        field('return').textContent=`Return ${indonesianNumber(predictedReturn,4)}%`;
+        field('ending-value').textContent=rupiah(projection.ending_value);
+        field('price').textContent=rupiah(projection.forecast_price);
+      }
+    }
     function renderForecast(rows,targetId,showFx=false){
       const target=document.getElementById(targetId);if(!target)return;
       target.replaceChildren();
@@ -208,32 +328,60 @@
       const table=document.createElement('table');const thead=document.createElement('thead'),head=document.createElement('tr');
       const labels=['Hari perdagangan','Tanggal perkiraan','Prediksi harga ADRO','Return prediksi'];if(showFx)labels.push('USD/IDR masukan');
       labels.forEach(label=>{const th=document.createElement('th');th.textContent=label;head.appendChild(th);});thead.appendChild(head);table.appendChild(thead);
-      const body=document.createElement('tbody');rows.forEach(row=>{const values=[`t+${row.step}`,row.date,`Rp ${money(row.price)}`,`${Number(row.return_pct)>=0?'+':''}${money(row.return_pct,4)}%`];if(showFx)values.push(money(row.usdidr_assumption));const tr=document.createElement('tr');values.forEach(value=>{const td=document.createElement('td');td.textContent=value;tr.appendChild(td);});body.appendChild(tr);});table.appendChild(body);wrap.appendChild(table);target.appendChild(wrap);
+      const body=document.createElement('tbody');rows.forEach(row=>{const values=[`t+${row.step}`,row.date,rupiah(row.price),`${Number(row.return_pct)>=0?'+':''}${indonesianNumber(row.return_pct,4)}%`];if(showFx)values.push(indonesianNumber(row.usdidr_assumption));const tr=document.createElement('tr');values.forEach(value=>{const td=document.createElement('td');td.textContent=value;tr.appendChild(td);});body.appendChild(tr);});table.appendChild(body);wrap.appendChild(table);target.appendChild(wrap);
     }
-    function renderVar(result){
-      document.getElementById('var-confidence-value').textContent=result.confidence;
-      document.getElementById('var-horizon-value').textContent=result.horizon_days;
-      document.getElementById('var-amount').textContent=`Rp ${money(result.amount)}`;
-      document.getElementById('var-loss-pct').textContent=money(result.loss_pct,4);
-      document.getElementById('var-investment-value').textContent=money(result.investment,0);
-      document.getElementById('var-threshold').textContent=money(result.threshold_return_pct,4);
-      document.getElementById('var-observations').textContent=`${result.observations} observasi`;
-      drawVar(result.horizon_days,result.threshold_return_pct);
+    function renderVar(results){
+      if(!results.A)return;
+      document.getElementById('var-horizon').textContent=` · ${results.A.horizon_days} hari`;
+      for(const panel of document.querySelectorAll('[data-var-group]')){
+        const risk=results[panel.dataset.varGroup];
+        if(!risk)continue;
+        const field=name=>panel.querySelector(`[data-var="${name}"]`);
+        field('empty').hidden=true;
+        for(const name of ['observations','summary','chart','legend'])field(name).hidden=false;
+        field('observations').textContent=`${risk.observations} observasi`;
+        field('investment').textContent=`Modal ${rupiah(risk.investment)}`;
+        field('amount').textContent=rupiah(risk.amount);
+        field('predicted_step').textContent=`Return prediksi t+${risk.horizon_days}`;
+        for(const name of ['loss_pct','threshold_return_pct','predicted_return_pct']){
+          field(name).textContent=`${indonesianNumber(risk[name],4)}%`;
+        }
+        drawVar(field('chart').querySelector('svg'),risk.returns_pct,risk.threshold_return_pct);
+      }
     }
-    document.querySelectorAll('.async-form').forEach(form=>form.addEventListener('submit',async event=>{
-      event.preventDefault();const button=form.querySelector('button[type="submit"]');const oldText=button.textContent;button.disabled=true;button.textContent='Menghitung…';
+    renderVar({{ var_result|tojson }});
+    if(['#forecast','#var-analysis','#investment-results'].includes(location.hash))activateTab('input-panel');
+    const simulationForm=document.getElementById('simulation-form');
+    simulationForm.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const button=simulationForm.querySelector('button[type="submit"]');
+      const errorBox=document.getElementById('simulation-error');
+      const oldText=button.textContent;
+      errorBox.hidden=true;
+      button.disabled=true;
+      button.textContent='Menghitung…';
       try{
-        const response=await fetch(form.action,{method:'POST',body:new FormData(form),headers:{'X-Requested-With':'fetch'}});
-        const result=await response.json();if(!response.ok)throw new Error(result.error||'Permintaan gagal diproses.');
-        if(result.forecast)renderForecast(result.forecast,'forecast-output');
-        if(result.forecast_usdidr)renderForecast(result.forecast_usdidr,'forecast-usdidr-output',true);
-        if(result.var_result)renderVar(result.var_result);
-        if(forecastDays)forecastDays.value=result.forecast_days;
-        if(varForecastDays)varForecastDays.value=result.forecast_days;
-        activateTab('input-panel');
-      }catch(error){window.alert(error.message);}
-      finally{button.disabled=false;button.textContent=oldText;}
-    }));
+        const response=await fetch(simulationForm.action,{
+          method:'POST',
+          body:new FormData(simulationForm),
+          headers:{'X-Requested-With':'fetch'}
+        });
+        const result=await response.json();
+        if(!response.ok)throw new Error(result.error||'Simulasi gagal diproses.');
+        renderProjection(result.var_result);
+        renderForecast(result.forecast,'forecast-output');
+        renderForecast(result.forecast_usdidr,'forecast-usdidr-output',true);
+        renderVar(result.var_result);
+        document.getElementById('investment-results').hidden=false;
+        document.getElementById('investment-results-title').focus();
+      }catch(error){
+        errorBox.textContent=error.message;
+        errorBox.hidden=false;
+      }finally{
+        button.disabled=false;
+        button.textContent=oldText;
+      }
+    });
     document.querySelectorAll('.help-toggle').forEach(button=>button.addEventListener('click',event=>{
       event.stopPropagation();const popover=document.getElementById(button.getAttribute('aria-controls'));
       const open=button.getAttribute('aria-expanded')==='true';

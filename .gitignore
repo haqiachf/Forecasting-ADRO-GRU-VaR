@@ -7,6 +7,7 @@ outputs/
 /adro_usdidr.csv
 adro_gru_complete_outputs/
 adro_gru_experiment_20261113_outputs/
+adro_gru_haqi_90_10_outputs/
 *.keras
 *.joblib
 *.pdf
