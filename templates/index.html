@@ -45,10 +45,11 @@
 
     {% if data %}
     <nav class="tab-nav" role="tablist" aria-label="Navigasi dashboard">
-      <button class="tab-button{% if not show_input %} active{% endif %}" id="tab-dashboard" type="button" role="tab" aria-selected="{{ 'false' if show_input else 'true' }}" aria-controls="dashboard-panel" data-tab="dashboard-panel">Dashboard</button>
-      <button class="tab-button{% if show_input %} active{% endif %}" id="tab-input" type="button" role="tab" aria-selected="{{ 'true' if show_input else 'false' }}" aria-controls="input-panel" data-tab="input-panel">Input User</button>
+      {% for panel, label in [('dashboard-panel', 'Dashboard'), ('input-panel', 'Simulasi investasi')] %}
+      <button class="tab-button{% if active_panel == panel %} active{% endif %}" id="tab-{{ panel }}" type="button" role="tab" aria-selected="{{ 'true' if active_panel == panel else 'false' }}" aria-controls="{{ panel }}" data-tab="{{ panel }}">{{ label }}</button>
+      {% endfor %}
     </nav>
-    <section class="tab-panel" id="dashboard-panel" role="tabpanel" aria-labelledby="tab-dashboard"{% if show_input %} hidden{% endif %}>
+    <section class="tab-panel" id="dashboard-panel" role="tabpanel" aria-labelledby="tab-dashboard-panel"{% if active_panel != 'dashboard-panel' %} hidden{% endif %}>
     <section class="cards fixed-metrics" aria-label="Ringkasan data">
       <article class="card">
         <span class="label">Observasi</span>
@@ -135,29 +136,102 @@
 
     </section>
 
-    <section class="tab-panel input-panel" id="input-panel" role="tabpanel" aria-labelledby="tab-input"{% if not show_input %} hidden{% endif %}>
-      <section class="panel simulation-panel" aria-labelledby="simulation-title">
+    <section class="tab-panel input-panel" id="input-panel" role="tabpanel" aria-labelledby="tab-input-panel"{% if active_panel != 'input-panel' %} hidden{% endif %}>
+      {% set source = manual.get('source', 'manual' if manual else 'research') %}
+      {% set active_form = 'simulation-form' if source == 'research' else 'manual-form' %}
+      {% set chosen_days = manual.get('days', forecast_days)|int(1) %}
+      <section class="panel simulation-panel" id="manual-forecast" aria-labelledby="simulation-title">
         <h2 id="simulation-title">Simulasi investasi ADRO</h2>
-        <p>Pilih berapa hari ke depan dan masukkan modal yang ingin disimulasikan.</p>
-        <form class="simulation-form" id="simulation-form" action="{{ url_for('var_calculate') }}" method="post">
-          <label for="forecast-days"><span id="forecast-label">Periode prediksi</span>
-            <select name="forecast_days" id="forecast-days" aria-labelledby="forecast-label" aria-describedby="forecast-hint">
-              {% for days in range(1, max_forecast_days + 1) %}
-              <option value="{{ days }}"{% if forecast_days == days %} selected{% endif %}>{{ days }} hari</option>
+        <p>Pilih sumber data, periode prediksi, dan modal awal.</p>
+        <div class="simulation-form manual-settings">
+          <label for="manual-source"><span>Sumber data</span>
+            <select name="source" id="manual-source" form="{{ active_form }}">
+              {% for key, label in [('research', 'Data penelitian (dataset model)'), ('fetch', 'Data terbaru Yahoo Finance'), ('upload', 'Unggah CSV / XLSX'), ('manual', 'Isi manual')] %}
+              <option value="{{ key }}"{% if key == source %} selected{% endif %}>{{ label }}</option>
               {% endfor %}
             </select>
-            <small id="forecast-hint">Tanggal perkiraan mengikuti hari kerja.</small>
+          </label>
+          <label for="forecast-days"><span id="forecast-label">Periode prediksi</span>
+            <select name="forecast_days" id="forecast-days" form="{{ active_form }}">
+              {% for days in range(1, max_forecast_days + 1) %}
+              <option value="{{ days }}"{% if chosen_days == days %} selected{% endif %}>{{ days }} hari perdagangan</option>
+              {% endfor %}
+            </select>
           </label>
           <label for="investment"><span id="investment-label">Modal awal (Rp)</span>
             <span class="investment-control">
               <span aria-hidden="true">Rp</span>
-              <input type="number" id="investment" name="investment" inputmode="decimal" min="0.01" step="any" value="{{ investment }}" aria-labelledby="investment-label" aria-describedby="investment-hint" required>
+              <input type="number" id="investment" name="investment" form="{{ active_form }}" inputmode="decimal" min="0.01" step="any" value="{{ manual.get('investment', investment) }}" aria-labelledby="investment-label" aria-describedby="investment-hint" required>
             </span>
             <small id="investment-hint">Masukkan nominal tanpa pemisah ribuan, misalnya 1000000.</small>
           </label>
-          <button type="submit">Hitung estimasi</button>
+        </div>
+        <form class="simulation-form manual-form" id="simulation-form" action="{{ url_for('var_calculate') }}" method="post"{% if source != 'research' %} hidden{% endif %}>
+          <div class="simulation-actions"><button type="submit">Hitung estimasi</button></div>
+          <p class="simulation-error" id="simulation-error" role="alert" hidden></p>
         </form>
-        <p class="simulation-error" id="simulation-error" role="alert" hidden></p>
+      <div id="custom-simulation"{% if source == 'research' %} hidden{% endif %}>
+        {% set show_observations = source == 'manual' or manual.ready %}
+        {% set values = manual.get('values', {}) %}
+        <form class="simulation-form manual-form{% if show_observations %} has-observations{% endif %}" id="manual-form"
+          action="{{ url_for('manual_forecast') }}#manual-forecast" method="post" enctype="multipart/form-data"
+          data-loaded="{{ 'true' if manual.ready else 'false' }}">
+          <button type="submit" id="manual-default" name="action" value="predict" hidden{% if not show_observations %} disabled{% endif %}>Hitung prediksi</button>
+          <div class="manual-source" data-source="fetch"{% if source != 'fetch' %} hidden{% endif %}>
+            <div class="manual-upload">
+              <p class="projection-note">Ambil penutupan ADRO dan kurs USD/IDR terbaru setelah tanggal terakhir data penelitian.</p>
+              <button type="submit" name="action" value="fetch" formnovalidate>Ambil data terbaru</button>
+            </div>
+          </div>
+          <div class="manual-source" data-source="upload"{% if source != 'upload' %} hidden{% endif %}>
+            <p class="projection-note">Berkas CSV atau XLSX harus berisi tanggal, harga ADRO, dan kurs USD/IDR. Isi minimal {{ manual_window }} baris, dari tanggal terlama ke terbaru.</p>
+            <div class="manual-upload">
+              <label for="manual-upload"><span>Berkas CSV / XLSX</span>
+              <input id="manual-upload" type="file" name="observations" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+              </label>
+              <div class="simulation-actions">
+                <button class="manual-template" type="submit" name="action" value="template" formnovalidate>Unduh templat</button>
+                <button type="submit" name="action" value="upload" formnovalidate>Unggah berkas</button>
+              </div>
+            </div>
+          </div>
+          <p class="projection-note" id="manual-progress" role="status" hidden></p>
+          {% if manual.error %}<p class="simulation-error" data-manual-feedback role="alert">{{ manual.error }}</p>{% endif %}
+          <div id="manual-observations"{% if not show_observations %} hidden{% endif %}>
+          <h3 id="manual-review" tabindex="-1">Data penutupan untuk prediksi</h3>
+          {% if manual.notice %}<p class="projection-note" data-manual-feedback role="status">{{ manual.notice }}</p>{% endif %}
+          <fieldset id="manual-fields"{% if not show_observations %} disabled{% endif %}>
+            <legend>{{ manual_window }} hari perdagangan berturut-turut, dari terlama ke terbaru</legend>
+            <div class="table-scroll">
+              <table>
+                <thead><tr>
+                  <th scope="col">Baris</th>
+                  <th scope="col" id="manual-date">Tanggal</th>
+                  {% for feature in manual_features %}
+                  <th scope="col" id="manual-{{ feature }}">{{ feature_labels[feature] }}</th>
+                  {% endfor %}
+                </tr></thead>
+                <tbody>
+                  {% for row in range(manual_window) %}
+                  <tr>
+                    <th scope="row" id="manual-row-{{ row }}">{{ row + 1 }}</th>
+                    {% for key in ['date'] + manual_features %}
+                    {% set column = values.get(key, []) %}
+                    <td><input type="{{ 'date' if key == 'date' else 'number' }}" name="{{ key }}"
+                      {% if key != 'date' %}inputmode="decimal" step="any"{% endif %}
+                      aria-labelledby="manual-{{ key }} manual-row-{{ row }}"
+                      value="{{ column[row] if row < column|length else '' }}" required></td>
+                    {% endfor %}
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </fieldset>
+          <div class="simulation-actions"><button type="submit" name="action" value="predict">Hitung estimasi</button></div>
+          </div>
+        </form>
+      </div>
       </section>
       <div id="investment-results"{% if not var_result %} hidden{% endif %}>
       <section class="investment-results" aria-labelledby="investment-results-title">
@@ -190,6 +264,7 @@
           {% endfor %}
         </div>
         <p class="projection-note">Estimasi dihitung dari modal awal dan perubahan harga sejak penutupan terakhir hingga akhir periode prediksi, sebelum biaya transaksi dan pajak.</p>
+        <p class="projection-note" id="recursive-assumptions"{% if not manual.forecasts or forecast_days == 1 %} hidden{% endif %}>Mulai hari kedua, model memakai prediksi hari sebelumnya sebagai masukan. Kurs USD/IDR tetap pada nilai terakhir di tabel masukan. Tanggal hanya perkiraan hari kerja.</p>
       </section>
       <section class="grid fixed-grid input-results">
         <article class="panel" id="forecast">
@@ -350,14 +425,63 @@
       }
     }
     renderVar({{ var_result|tojson }});
-    if(['#forecast','#var-analysis','#investment-results'].includes(location.hash))activateTab('input-panel');
+    if(['#manual-forecast','#forecast','#var-analysis','#investment-results'].includes(location.hash))activateTab('input-panel');
+    const manualForm=document.getElementById('manual-form');
+    const manualSource=document.getElementById('manual-source');
+    const forecastDays=document.getElementById('forecast-days');
+    const investment=document.getElementById('investment');
     const simulationForm=document.getElementById('simulation-form');
+    const investmentResults=document.getElementById('investment-results');
+    const loadedSource=manualSource.value;
+    function updateManualForm(){
+      const source=manualSource.value;
+      const research=source==='research';
+      const activeForm=research?simulationForm:manualForm;
+      [manualSource,forecastDays,investment].forEach(control=>control.setAttribute('form',activeForm.id));
+      simulationForm.hidden=!research;
+      document.getElementById('custom-simulation').hidden=research;
+      const ready=source==='manual'||(
+        manualForm.dataset.loaded==='true'&&source===loadedSource
+      );
+      manualForm.querySelectorAll('[data-source]').forEach(section=>{
+        section.hidden=section.dataset.source!==source;
+        section.querySelectorAll('input,button').forEach(control=>control.disabled=section.hidden);
+      });
+      document.getElementById('manual-observations').hidden=!ready;
+      document.getElementById('manual-fields').disabled=!ready;
+      document.getElementById('manual-default').disabled=!ready;
+      manualForm.classList.toggle('has-observations',ready);
+    }
+    manualSource.addEventListener('change',()=>{
+      updateManualForm();
+      investmentResults.hidden=true;
+      document.getElementById('simulation-error').hidden=true;
+      document.querySelectorAll('[data-manual-feedback]').forEach(feedback=>feedback.hidden=true);
+    });
+    updateManualForm();
+    [document.getElementById('manual-fields'),forecastDays,investment].forEach(control=>{
+      control.addEventListener('input',()=>investmentResults.hidden=true);
+    });
+    manualForm.addEventListener('submit',event=>{
+      const action=event.submitter?.value;
+      const status=document.getElementById('manual-progress');
+      if(action==='template')return;
+      if(!status.hidden){event.preventDefault();return;}
+      status.textContent=action==='fetch'?'Mengambil data…':action==='upload'?'Membaca berkas…':'Menghitung prediksi…';
+      status.hidden=false;
+    });
+    const manualFocus=loadedSource!=='research'&&!investmentResults.hidden
+      ?document.getElementById('investment-results-title')
+      :manualForm.querySelector('[role="status"][data-manual-feedback]')&&document.getElementById('manual-review');
+    if(!document.getElementById('input-panel').hidden)manualFocus?.focus();
     simulationForm.addEventListener('submit',async event=>{
       event.preventDefault();
       const button=simulationForm.querySelector('button[type="submit"]');
       const errorBox=document.getElementById('simulation-error');
       const oldText=button.textContent;
+      const daysAtSubmit=forecastDays.value, investmentAtSubmit=investment.value;
       errorBox.hidden=true;
+      investmentResults.hidden=true;
       button.disabled=true;
       button.textContent='Menghitung…';
       try{
@@ -367,12 +491,14 @@
           headers:{'X-Requested-With':'fetch'}
         });
         const result=await response.json();
+        if(manualSource.value!=='research'||forecastDays.value!==daysAtSubmit||investment.value!==investmentAtSubmit)return;
         if(!response.ok)throw new Error(result.error||'Simulasi gagal diproses.');
         renderProjection(result.var_result);
         renderForecast(result.forecast,'forecast-output');
         renderForecast(result.forecast_usdidr,'forecast-usdidr-output',true);
         renderVar(result.var_result);
-        document.getElementById('investment-results').hidden=false;
+        document.getElementById('recursive-assumptions').hidden=true;
+        investmentResults.hidden=false;
         document.getElementById('investment-results-title').focus();
       }catch(error){
         errorBox.textContent=error.message;
