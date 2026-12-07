@@ -84,6 +84,34 @@
 .simulation-form button:disabled { opacity: .75; cursor: wait; }
 .simulation-form :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
 .simulation-panel .simulation-error { margin-top: 12px; color: #9b3327; font-weight: 600; }
+.simulation-form.manual-form { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+#simulation-form[hidden] { display: none; }
+.manual-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+.manual-source > p { margin-bottom: 12px; }
+.simulation-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 12px; }
+.manual-upload { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.manual-upload label { grid-template-rows: 18px auto; flex: 1 1 230px; }
+.manual-upload > p { flex: 1 1 230px; align-self: center; }
+.manual-upload > :is(button, .simulation-actions) { margin-inline-start: auto; }
+.manual-form fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+.manual-form legend { padding: 0; margin: 6px 0 10px; font-size: 12px; color: #52635e; }
+.manual-form input { border: 1px solid #a8bbb4; background: #fbfcfb; }
+.manual-form table input { min-width: 108px; }
+.manual-upload input { padding: 8px; }
+.manual-form button { margin-top: 0; }
+.manual-form .manual-upload button { align-self: end; }
+.manual-form .manual-template { color: var(--green); background: transparent; border: 1px solid var(--line); }
+.manual-form .manual-template:hover, .manual-form.has-observations button:is([value="fetch"], [value="upload"]) {
+    color: #133c37;
+    background: var(--pale);
+}
+#manual-observations { border-top: 1px solid var(--line); padding-top: 16px; }
+#manual-observations .simulation-actions, #recursive-assumptions { margin-top: 12px; }
+#manual-review { font-size: 15px; margin: 0 0 8px; }
+@media (max-width: 500px) {
+    .tab-nav { flex-wrap: wrap; }
+    .tab-nav .tab-button { padding-inline: 8px; }
+}
 
 .investment-results { margin-bottom: 24px; }
 .investment-results h2 { margin: 0 0 6px; font-size: 19px; }
