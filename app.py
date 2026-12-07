@@ -14,6 +14,8 @@ import numpy as np
 import pandas as pd
 from flask import Flask, Response, jsonify, redirect, render_template, request, session, url_for
 
+from idx_calendar import next_idx_sessions
+
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_OUTPUT_DIR = BASE_DIR / "adro_gru_haqi_90_10_outputs"
 DATA_PATH = MODEL_OUTPUT_DIR / "data" / "adro_usdidr.csv"
@@ -209,7 +211,7 @@ def _predict_recursive(group: str, window: pd.DataFrame, days: int) -> list[floa
 
 
 def _predict_from_observations(window: pd.DataFrame, last_date: date, days: int) -> dict:
-    dates = pd.bdate_range(pd.Timestamp(last_date) + pd.offsets.BDay(1), periods=days)
+    dates = next_idx_sessions(last_date, days)
     forecasts = {}
     for group, key in (("A", "adro"), ("B", "adro_usdidr")):
         config = _deployment_config(group)
@@ -220,7 +222,7 @@ def _predict_from_observations(window: pd.DataFrame, last_date: date, days: int)
             return_pct = (price - previous) / previous * 100
             if not np.isfinite(return_pct):
                 raise ValueError("Harga ADRO terlalu kecil untuk menghitung return. Periksa data masukan.")
-            row = {"step": step, "date": day.date().isoformat(), "price": price, "return_pct": return_pct}
+            row = {"step": step, "date": day.isoformat(), "price": price, "return_pct": return_pct}
             if "USDIDR_Close" in config["feature_columns"]:
                 row["usdidr_assumption"] = float(window["USDIDR_Close"].iloc[-1])
             rows.append(row)
